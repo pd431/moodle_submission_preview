@@ -1,9 +1,12 @@
-# Tags each build on main as v<release>, e.g. v0.1.0-beta8, from version.php.
-# Never moves an existing tag. Run it by hand with a commit SHA to backfill an older build.
+# Tags a build on main as v<release>, e.g. v0.1.0-beta8, from version.php, once CI on that commit is green.
+# A red CI run tags nothing. Never moves an existing tag, so a push to main without a version bump tags nothing.
+# Run it by hand with a commit SHA to backfill an older build.
 name: Tag build
 
 on:
-  push:
+  workflow_run:
+    workflows: ['Moodle plugin CI']
+    types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -16,12 +19,19 @@ permissions:
 
 jobs:
   tag:
+    # A green CI run on main, started by a push or by hand; never a pull request's run.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event))
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository code
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.sha || github.sha }}
+          ref: ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
 
       - name: Create the tag for this build
